@@ -4,7 +4,7 @@ from typing import Dict, List, Optional, Tuple
 
 from core.board import Board as QuoridorBoard, SIZE, WALLS_PER_PLAYER as INITIAL_WALLS
 from ai.evaluation import EvalWeights, evaluate_board
-from ai.agents import BaseAgent
+from ai.agents import BaseAgent, candidate_moves
 
 WALL_GRID_SIZE = SIZE - 1
 Move = Tuple
@@ -33,40 +33,6 @@ def _get_ordered_pawn_moves(board: QuoridorBoard, player: int) -> List[Move]:
         scored.append((d, pm)) # saves the move and its distance
     scored.sort(key=lambda x: x[0]) # sort all valid moves by BFS distance
     return [pm for _, pm in scored]
-
-
-def _get_candidate_walls(board: QuoridorBoard, radius: int = 2, max_walls: int = 16) -> List[Move]:
-    """Returns tactically relevant wall placements near either pawn, sorted closest to opponent."""
-    p = board.current_player
-    if board.walls_left[p] <= 0:
-        return [] # returns [] if player has no remaining walls
-
-    opp_r, opp_c = board.pawns[1 - p]
-    my_r, my_c = board.pawns[p]
-    candidates = set()
-    """instead of testing all 128 possible wall placements, this collects only wall intersections within radius squares of either pawn"""
-    for ar, ac in ((opp_r, opp_c), (my_r, my_c)):
-        r_min = max(0, ar - radius)
-        r_max = min(WALL_GRID_SIZE, ar + radius + 1)
-        c_min = max(0, ac - radius)
-        c_max = min(WALL_GRID_SIZE, ac + radius + 1)
-        for r in range(r_min, r_max):
-            for c in range(c_min, c_max):
-                candidates.add((r, c))
-
-    sorted_coords = sorted(candidates, key=lambda rc: abs(rc[0] - opp_r) + abs(rc[1] - opp_c)) # sorts candidates by distance to opponent's pawn, closest first
-    walls: List[Move] = []
-    for r, c in sorted_coords: # validates H & V walls and stops when max_walls are collected
-        if board.is_valid_wall(r, c, 'H', p):
-            walls.append(('W', r, c, 'H'))
-            if len(walls) >= max_walls:
-                break
-        if board.is_valid_wall(r, c, 'V', p):
-            walls.append(('W', r, c, 'V'))
-            if len(walls) >= max_walls:
-                break
-    return walls
-
 
 class AlphaBetaIDAgent(BaseAgent):
     """
@@ -176,7 +142,7 @@ class AlphaBetaIDAgent(BaseAgent):
 
         for depth in range(1, self.max_depth + 1):
             try:
-                val, move = self._search_root(search_board, depth, root_player, best_move, ordered_pawns)
+                val, move = self._search_root(search_board, depth, root_player, best_move)
                 if move is not None:
                     best_move = move
                     self.last_depth_reached = depth
@@ -195,15 +161,14 @@ class AlphaBetaIDAgent(BaseAgent):
         depth: int,
         root_player: int,
         pv_move: Optional[Move],
-        ordered_pawns: List[Move],
-    ) -> Tuple[float, Optional[Move]]:
+        ordered_pawns: Optional[List[Move]] = None,
+     ) -> Tuple[float, Optional[Move]]:
         alpha = -math.inf
         beta = math.inf
         best_val = -math.inf
         best_move = None
 
-        wall_moves = _get_candidate_walls(board, radius=2, max_walls=16)
-        moves = self._order_moves(board, ordered_pawns + wall_moves, depth, pv_move)
+        moves = self._order_moves(board, candidate_moves(board), depth, pv_move)
 
         for move in moves:
             if time.perf_counter() >= self._deadline:
@@ -262,9 +227,7 @@ class AlphaBetaIDAgent(BaseAgent):
         if depth == 0 or board.winner is not None:
             return evaluate_board(board, root_player, self.weights, depth_remaining=depth)
 
-        pawn_moves = board.get_valid_pawn_moves(board.current_player)
-        wall_moves = _get_candidate_walls(board, radius=1, max_walls=12)
-        moves = self._order_moves(board, pawn_moves + wall_moves, depth, tt_move)
+        moves = self._order_moves(board, candidate_moves(board), depth, tt_move)
         best_move = None
 
         if maximizing:
