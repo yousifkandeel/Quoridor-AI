@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from ai.hard_agent import _get_candidate_walls
+from ai.agents import candidate_moves
 from core.board import Board
 from experiments import benchmark
 
@@ -33,13 +33,12 @@ class BenchmarkTests(unittest.TestCase):
 
     def test_unpruned_search_visits_all_children_and_grandchildren(self):
         board = Board()
-        children = board.get_valid_pawn_moves() + _get_candidate_walls(board)
+        children = candidate_moves(board)
         expected = len(children)
         for move in children:
             child = board.clone()
             child.apply_move(move)
-            expected += len(child.get_valid_pawn_moves())
-            expected += len(_get_candidate_walls(child, radius=1, max_walls=12))
+            expected += len(candidate_moves(child))
 
         counts = benchmark.measure_pruning(board, 2)
         self.assertEqual(counts["minimax_nodes"], expected)
@@ -65,3 +64,7 @@ class BenchmarkTests(unittest.TestCase):
             self.assertEqual(len(rows), 2)
             self.assertEqual(float(stats["mean_depth"]), sum(int(r["completed_depth"]) for r in rows) / 2)
             self.assertTrue((output / "depth.png").read_bytes().startswith(b"\x89PNG"))
+
+
+if __name__ == "__main__":
+    unittest.main()
